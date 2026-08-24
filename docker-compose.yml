@@ -1,0 +1,61 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: telemetria_rabbitmq
+    ports:
+      - "5672:5672"   # RabbitMQ AMQP port
+      - "15672:15672" # RabbitMQ Management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - telemetria_net
+
+  ms_log_generator:
+    build:
+      context: .
+      dockerfile: ms_log_generator/Dockerfile
+    container_name: ms_log_generator
+    environment:
+      - RABBITMQ_URL=${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - telemetria_net
+  
+  ms_log_filter:
+    build:
+      context: .
+      dockerfile: ms_log_filter/Dockerfile
+    container_name: ms_log_filter
+    environment:
+      - RABBITMQ_URL=${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/}
+      - LIMIT=${LIMIT:-50}
+      - WINDOW=${WINDOW:-180}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - telemetria_net
+
+  ms_log_alerts:
+    build:
+      context: .
+      dockerfile: ms_log_alerts/Dockerfile
+    container_name: ms_log_alerts
+    environment:
+      - RABBITMQ_URL=${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/}
+      - SILENCE_TIME=${SILENCE_TIME:-300}
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://httpbin.org/post}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - telemetria_net
+
+networks:
+  telemetria_net:
+    driver: bridge
